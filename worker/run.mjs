@@ -10,9 +10,9 @@ const read = (f, d) => { try { return JSON.parse(fs.readFileSync(F(f), 'utf8'));
 const write = (f, d) => { const t = F(f) + '.tmp'; fs.writeFileSync(t, JSON.stringify(d)); fs.renameSync(t, F(f)); };
 const cfg = JSON.parse(fs.readFileSync(new URL('../config.json', import.meta.url), 'utf8'));
 const errors = [], sleep = ms => new Promise(r => setTimeout(r, ms));
-const UA = { 'user-agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36' };
+const UA = { 'user-agent': 'nq-terminal/1.0 (+https://github.com/DannyL612/d)' };
 async function get(u, type = 'json', tries = errors.length ? 1 : 2) {
-  for (let k = 0; ; k++) try { const r = await fetch(u, { headers: UA, signal: AbortSignal.timeout(20000) }); if (!r.ok) throw Error('HTTP ' + r.status); return await r[type](); } catch (e) { if (k + 1 >= tries) throw Error(`${new URL(u).host}: ${e.message}`); await sleep(1000); }
+  for (let k = 0; ; k++) try { const r = await fetch(u, { headers: UA, signal: AbortSignal.timeout(20000) }); if (!r.ok) throw Error('HTTP ' + r.status); return await r[type](); } catch (e) { if (k + 1 >= tries) throw Error(`${new URL(u).host}: ${e.message}`); await sleep(4000); }
 }
 async function yahoo(sym, q) {
   const j = await get(`https://query${1 + (Math.random() * 2 | 0)}.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?includePrePost=false&${q}`), r = j.chart?.result?.[0]; if (!r) throw Error(sym + ': ' + (j.chart?.error?.description || 'empty'));
@@ -96,4 +96,3 @@ for (const a of out) { a.via = []; if (!quiet) for (const [n, , f] of ch) try { 
 A.sent = A.sent.slice(-500); write('alerts.json', A);
 Object.assign(status, { states, errors, tookSec: Math.round(Date.now() / 1000 - NOW), signals: log.s.length }); status.history = [...(status.history || []), [NOW, last, errors.length]].slice(-300); write('status.json', status);
 console.log(JSON.stringify({ bars: m1.t.length, added: m1.t.length - had, first: status.first && fmtDT(status.first), last: last && fmtDT(last), signals: log.s.length, fresh: fresh.length, alerts: out.length, ev: cal.ev.length, news: news.it.length, errors }, null, 1));
-if (!m1.t.length) process.exit(1);
