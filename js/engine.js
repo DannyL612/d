@@ -145,7 +145,7 @@ const newPos = () => ({ dir: 0, fade: true, entry: 0, stop: 0, floor: 0, risk: 0
  */
 export function run(b, ctx, set = {}, news = []) {
   const S = { ...DEFAULTS, ...set }, N = b.t.length, { t, o, h, l, c } = b;
-  const g = ctx.sig, G = g.t.length, d = ctx.daily;
+  const g = S.useTf ? ctx.sig : b, G = g.t.length, d = ctx.daily;
   // signal timeframe
   const up = new Int32Array(G), dn = new Int32Array(G), gAtr = atr(g, 14), gAdx = dmi(g, S.adxLen).adx, gRsi = rsi(g.c, S.rsiLen), gAs = sma(gAtr, 100);
   for (let i = 1; i < G; i++) { up[i] = g.c[i] > g.c[i - 1] ? up[i - 1] + 1 : 0; dn[i] = g.c[i] < g.c[i - 1] ? dn[i - 1] + 1 : 0; }
@@ -267,7 +267,8 @@ export function run(b, ctx, set = {}, news = []) {
     const fadeS = fB && rU >= S.runN && sweepS && rS_ && oteS && xS, fadeL = fB && rDn >= S.runN && sweepL && rL_ && oteL && xL;
     const conL = cB && eF[i] > eS[i] && c[i] > eF[i] && c[i] > o[i] && c[i] > hl2 && pbL && near && body && rsL && htL && gL && xL;
     const conS = cB && eF[i] < eS[i] && c[i] < eF[i] && c[i] < o[i] && c[i] < hl2 && pbS && near && body && rsS && htS && gS && xS;
-    const fs = fadeL ? 1 : fadeS ? -1 : 0, cs = conL ? 1 : conS ? -1 : 0;
+    const go = !(t[i] < ctx.from); // no entries before the signal timeframe has data
+    const fs = !go ? 0 : fadeL ? 1 : fadeS ? -1 : 0, cs = !go ? 0 : conL ? 1 : conS ? -1 : 0;
     fSigs[i] = fs; cSigs[i] = cs;
     const td = nyDate(t[i] + eodShift).getUTCDate(), eod = day !== null && td !== day; day = td;
     const manual = S.armFlat && t[i] >= S.flatTime && (i ? t[i - 1] : t[i]) < S.flatTime;

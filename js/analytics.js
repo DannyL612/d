@@ -125,9 +125,10 @@ export function checklist(r) {
   o.fade = o.fl.open ? o.fl : o.fs.open ? o.fs : o.fl.ok >= o.fs.ok ? o.fl : o.fs; o.cont = o.cl.open ? o.cl : o.cs.open ? o.cs : o.cl.ok >= o.cs.ok ? o.cl : o.cs; return o;
 }
 export const stateOf = p => p.dir > 0 ? 'LONG' : p.dir < 0 ? 'SHORT' : 'WAITING';
-/** Votes of independent trend readings, -100..100 */
-export function bias(r, trend) {
-  const e = r.series, i = r.bars.t.length - 1, c = r.bars.c[i], v = [Math.sign(e.eF[i] - e.eS[i]), Math.sign(e.eF[i] - e.eF[i - 3]), Math.sign(e.gMid[i] - e.gMid[i - 1]), Math.sign(c - e.gMid[i]), na(e.vwap[i]) ? 0 : Math.sign(c - e.vwap[i]), Math.sign(e.rsi[i] - 50), trend || 0].filter(x => !na(x));
-  return v.length ? Math.round(100 * v.reduce((a, x) => a + x, 0) / v.length) : 0;
+/** Seven independent trend readings, each +1, -1 or 0 */
+export function votes(r, trend) {
+  const e = r.series, i = r.bars.t.length - 1, c = r.bars.c[i], S = r.S;
+  return [[`EMA ${S.emaF} against EMA ${S.emaS}`, e.eF[i] - e.eS[i]], ['Fast EMA slope', e.eF[i] - e.eF[i - 3]], ['Gaussian direction', e.gMid[i] - e.gMid[i - 1]], ['Price against Gaussian', c - e.gMid[i]], ['Price against VWAP', c - e.vwap[i]], ['RSI against 50', e.rsi[i] - 50], ['Swing structure', trend || 0]].map(([n, v]) => [n, na(v) ? 0 : Math.sign(v)]);
 }
+export const bias = (r, trend) => { const v = votes(r, trend); return Math.round(100 * v.reduce((a, x) => a + x[1], 0) / v.length); };
 export function corr(a, b) { const n = Math.min(a.length, b.length); if (n < 10) return NaN; a = a.slice(-n); b = b.slice(-n); const m = x => x.reduce((p, q) => p + q, 0) / n, A = m(a), B = m(b); let s = 0, x = 0, y = 0; for (let i = 0; i < n; i++) { s += (a[i] - A) * (b[i] - B); x += (a[i] - A) ** 2; y += (b[i] - B) ** 2; } return s / Math.sqrt(x * y); }

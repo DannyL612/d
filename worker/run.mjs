@@ -1,9 +1,9 @@
 // Cloud monitor. Runs on GitHub's servers on a schedule: fetch candles, run the engine, log signals, collect news, send alerts.
 // usage: node worker/run.mjs <data dir>
 import fs from 'node:fs'; import path from 'node:path';
-import { aggregate, completed, run, context, emptyBars, TFS } from '../js/engine.js';
+import { aggregate, completed, run, context, emptyBars, sliceBars } from '../js/engine.js';
 import { stateOf, regimes } from '../js/analytics.js';
-import { marketStatus, nyDay, fmtDT } from '../js/time.js';
+import { marketStatus, nyDay, fmtDT, sessionStart } from '../js/time.js';
 const DIR = process.argv[2] || 'data', NOW = Math.floor(Date.now() / 1000), F = f => path.join(DIR, f);
 fs.mkdirSync(DIR, { recursive: true });
 const read = (f, d) => { try { return JSON.parse(fs.readFileSync(F(f), 'utf8')); } catch { return d; } };
@@ -11,8 +11,8 @@ const write = (f, d) => { const t = F(f) + '.tmp'; fs.writeFileSync(t, JSON.stri
 const cfg = JSON.parse(fs.readFileSync(new URL('../config.json', import.meta.url), 'utf8'));
 const errors = [], sleep = ms => new Promise(r => setTimeout(r, ms));
 const UA = { 'user-agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36' };
-async function get(u, type = 'json', tries = 3) {
-  for (let k = 0; ; k++) try { const r = await fetch(u, { headers: UA, signal: AbortSignal.timeout(20000) }); if (!r.ok) throw Error('HTTP ' + r.status); return await r[type](); } catch (e) { if (k + 1 >= tries) throw Error(`${new URL(u).host}: ${e.message}`); await sleep(1500 * (k + 1)); }
+async function get(u, type = 'json', tries = errors.length ? 1 : 2) {
+  for (let k = 0; ; k++) try { const r = await fetch(u, { headers: UA, signal: AbortSignal.timeout(20000) }); if (!r.ok) throw Error('HTTP ' + r.status); return await r[type](); } catch (e) { if (k + 1 >= tries) throw Error(`${new URL(u).host}: ${e.message}`); await sleep(1000); }
 }
 async function yahoo(sym, q) {
   const j = await get(`https://query${1 + (Math.random() * 2 | 0)}.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?includePrePost=false&${q}`), r = j.chart?.result?.[0]; if (!r) throw Error(sym + ': ' + (j.chart?.error?.description || 'empty'));
@@ -23,19 +23,21 @@ async function yahoo(sym, q) {
 const merge = (a, b) => { const m = new Map(); for (const s of [a, b]) s.t.forEach((t, i) => m.set(t, i + (s === b ? 1e9 : 0))); const r = emptyBars(); for (const t of [...m.keys()].sort((x, y) => x - y)) { let i = m.get(t), s = a; if (i >= 1e9) { i -= 1e9; s = b; } for (const k of 'tohlcv') r[k].push(s[k][i]); } return r; };
 const r2 = b => { for (const k of 'ohlc') b[k] = b[k].map(x => Math.round(x * 100) / 100); return b; };
 
+// short ranges sometimes come back empty, so try the next one
+async function yahooAny(sym, iv, ranges) { let e; for (const q of ranges) try { const r = await yahoo(sym, `interval=${iv}&range=${q}`); if (r.b.t.length) return r; } catch (x) { e = x; } throw e || Error(sym + ': no candles returned'); }
+// drop the live tick row, the candle still forming, and anything stamped outside trading hours
+function clean(b, len) { const r = emptyBars(); b.t.forEach((t, i) => { if (t % 60 === 0 && t + len <= NOW && marketStatus(t).open) for (const k of 'tohlcv') r[k].push(b[k][i]); }); return r2(r); }
 const status = read('status.json', { started: NOW, runs: 0 }), prevOk = status.feedOk; status.runs++; status.lastRun = NOW;
 // ───────── 1. NQ 1-minute candles, kept for good in one file per month
 const months = () => fs.readdirSync(DIR).filter(f => /^nq1m-\d{4}-\d\d\.json$/.test(f)).sort();
 let m1 = months().reduce((a, f) => merge(a, read(f, emptyBars())), emptyBars()), feed = null; const had = m1.t.length;
 try {
-  const from = had ? Math.max(m1.t.at(-1) - 6 * 3600, NOW - 29 * 86400) : NOW - 29 * 86400; let fresh = emptyBars();
-  for (let a = from; a < NOW; a += 6 * 86400) { const r = await yahoo(cfg.symbol, `interval=1m&period1=${a}&period2=${Math.min(NOW, a + 6 * 86400)}`); fresh = merge(fresh, r.b); feed = r.meta; await sleep(300); }
-  fresh.t.forEach((t, i) => { if (t % 60) fresh.t[i] = -1; }); // the last Yahoo row is a live tick, not a candle
-  const keep = fresh.t.map((t, i) => i).filter(i => fresh.t[i] > 0 && fresh.t[i] + 60 <= NOW), clean = emptyBars(); for (const k of 'tohlcv') clean[k] = keep.map(i => fresh[k][i]);
-  m1 = merge(m1, r2(clean));
+  const r = await yahooAny(cfg.symbol, '1m', ['8d', '7d', '5d', '1d']); feed = r.meta; m1 = merge(m1, clean(r.b, 60));
   const g = {}; m1.t.forEach((t, i) => { const k = nyDay(t).slice(0, 7); (g[k] ||= emptyBars()); for (const x of 'tohlcv') g[k][x].push(m1[x][i]); }); for (const [k, b] of Object.entries(g)) write(`nq1m-${k}.json`, b);
   write('index.json', { months: Object.keys(g).sort(), symbol: cfg.symbol });
 } catch (e) { errors.push('NQ candles: ' + e.message); }
+// longer, coarser history for warm-up, charts and extended tests
+for (const [f, iv, len, rg, max] of [['nq5m.json', '5m', 300, ['60d', '1mo'], 60000], ['nq60m.json', '1h', 3600, ['730d', '1y'], 20000]]) { const old = read(f, emptyBars()); if (old.t.length && NOW - old.t.at(-1) < 6 * 3600) continue; try { const b = merge(old, clean((await yahooAny(cfg.symbol, iv, rg)).b, len)); for (const k of 'tohlcv') b[k] = b[k].slice(-max); write(f, b); } catch (e) { errors.push(`NQ ${iv} history: ` + e.message); } }
 const last = m1.t.at(-1) || 0, mk = marketStatus(NOW);
 Object.assign(status, { lastBar: last, bars: m1.t.length, first: m1.t[0], delayMin: cfg.delayMinutes, contract: feed?.shortName || feed?.symbol || status.contract, price: m1.c.at(-1), marketOpen: mk.open });
 status.feedOk = !errors.length && (!mk.open || NOW - last < 45 * 60);
@@ -44,10 +46,11 @@ status.gaps = []; for (let i = 1; i < m1.t.length; i++) if (m1.t[i] > NOW - 5 * 
 
 // ───────── 2. other markets
 const SY = cfg.watch, mkt = read('markets.json', { s: {} });
-for (const [k, y] of Object.entries(SY)) try {
+let down = errors.length ? 2 : 0; // stop early when the data host is unreachable, so an outage can't use up the whole run
+for (const [k, y] of Object.entries(SY)) if (down > 2) { errors.push('Other markets: skipped, data host not responding'); break; } else try {
   const old = mkt.s[k] || {}; if (!old.d || NOW - (old.dAt || 0) > 4 * 3600) { const r = await yahoo(y, 'interval=1d&range=2y'); old.d = { t: r.b.t, o: r.b.o.map(x => +x.toFixed(2)), h: r.b.h.map(x => +x.toFixed(2)), l: r.b.l.map(x => +x.toFixed(2)), c: r.b.c.map(x => +x.toFixed(2)), v: r.b.v }; old.dAt = NOW; }
-  const r = await yahoo(y, 'interval=15m&range=5d'); old.i = { t: r.b.t, c: r.b.c.map(x => +x.toFixed(3)) }; old.px = r.meta.regularMarketPrice; old.at = r.meta.regularMarketTime; old.pc = r.meta.chartPreviousClose; old.ex = r.meta.exchangeName; old.delay = r.meta.exchangeDataDelayedBy ?? null; mkt.s[k] = old; await sleep(120);
-} catch (e) { errors.push(k + ': ' + e.message); }
+  const r = await yahooAny(y, '15m', ['5d', '1mo', '60d']), z = -420; old.i = { t: r.b.t.slice(z), c: r.b.c.slice(z).map(x => +x.toFixed(3)) }; old.px = r.meta.regularMarketPrice; old.at = r.meta.regularMarketTime; old.pc = r.meta.chartPreviousClose; old.ex = r.meta.exchangeName; old.delay = r.meta.exchangeDataDelayedBy ?? null; mkt.s[k] = old; down = 0; await sleep(120);
+} catch (e) { down++; errors.push(k + ': ' + e.message); }
 mkt.at = NOW; write('markets.json', mkt);
 
 // ───────── 3. economic calendar and headlines
@@ -61,8 +64,9 @@ news.it = news.it.filter(x => x.t > NOW - 14 * 86400).sort((a, b) => b.t - a.t).
 
 // ───────── 4. engine: log every signal once, with the moment it was first seen
 const log = read('signals.json', { s: [] }), key = x => `${x.tf}|${x.fade ? 'F' : 'C'}|${x.et}|${x.dir}`, seen = new Map(log.s.map(x => [key(x), x])), fresh = [], closed = [], states = {};
+const h5 = read('nq5m.json', emptyBars()), cut = h5.t.findIndex(t => t >= sessionStart(m1.t[0] || 0)), mix = cut > 0 ? merge(sliceBars(h5, 0, cut), m1) : m1, warmFrom = (m1.t[0] || 0) + 15 * 420;
 if (m1.t.length > 500) for (const tf of cfg.timeframes) for (const mode of ['fade', 'cont']) {
-  const set = { ...cfg.strategy, fadeOn: mode === 'fade', contOn: mode === 'cont' }, b = completed(aggregate(m1, tf), tf, last + 60), sg = completed(aggregate(m1, '7'), '7', last + 60), r = run(b, { ...context(m1, set), sig: sg }, set), R = regimes(b).label;
+  const set = { ...cfg.strategy, fadeOn: mode === 'fade', contOn: mode === 'cont' }, b = completed(aggregate(+tf % 5 ? m1 : mix, tf), tf, last + 60), sg = completed(aggregate(m1, '7'), '7', last + 60), r = run(b, { ...context(m1, set, aggregate(mix, 'D')), sig: sg, from: warmFrom }, set), R = regimes(b).label;
   (states[tf] ||= {})[mode] = stateOf(mode === 'fade' ? r.vFade : r.vCont); if (mode === 'fade') { const g = r.series.gMid; states[tf].gauss = Math.sign(g.at(-1) - g.at(-2)); states[tf].regime = R.at(-1); states[tf].vr = r.series.cAtr.at(-1) / (r.series.cAtr.slice(-100).reduce((a, x) => a + (x || 0), 0) / 100); }
   for (const x of r.trades) {
     const s = { tf, fade: x.fade, dir: x.dir, et: x.et, entry: x.entry, stop: +x.stop.toFixed(2), tp: +x.tp.toFixed(2), reg: R[x.ei], sess: x.sess, ...(x.open ? { open: true, pk: +x.pk.toFixed(2) } : { xt: x.xt, exit: +x.exit.toFixed(2), real: +x.real.toFixed(3), pk: +x.pk.toFixed(2), flat: x.flat, why: x.why }) };

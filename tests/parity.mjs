@@ -11,12 +11,14 @@ const provider = { getMarketData: async (_, tf, lim, a, z) => { const k = tf ===
 const set2pine = (s, o) => { for (const [k, v] of Object.entries(o)) { const re = new RegExp(`^(\\w+\\s+${k}\\s*= input\\.\\w+\\()([^,]+)`, 'm'); if (!re.test(s)) throw Error('no input ' + k); s = s.replace(re, (_, a) => a + (typeof v === 'string' ? `"${v}"` : v)); } return s; };
 const cases = [['fade default', {}], ['continuation', { fadeOn: false, contOn: true }], ['both', { contOn: true }], ['all filters', { contOn: true, fSweep: true, oteOn: true, cRsi: true, cHtf: true, fWide: true, pauseOn: true }], ['target exits', { contOn: true, runner: false }], ['staged', { exitMd: 'Staged Ratchet' }], ['fixed pts', { slAtr: false, slPts: 12 }], ['gauss lag+fast', { fadeOn: false, contOn: true, gLag: true, gFast: true }]];
 let bad = 0; const report = [];
-for (const tf of (process.argv[3] || '3,5,15').split(',')) for (const [name, set] of cases) {
+for (const tf of (process.argv[3] || '3,5,15').split(',')) for (const [name, set0] of cases) {
+  // PineTS lines up a LOWER signal timeframe differently from TradingView, so above 7m compare with a 30m signal
+  const set = +tf > 7 ? { ...set0, sigTf: '30' } : set0;
   const b = aggregate(m1, tf), code = set2pine(src, set) + '\n' + Object.entries(probes).map(([k, v]) => `plot(${v}, "p_${k}")`).join('\n') + '\n';
   const p = new PineTS(provider, 'CME_MINI:NQ1!', tf, b.t.length, m1.t[0] * 1000, (m1.t.at(-1) + 60) * 1000);
   const { plots } = await p.run(code), P = k => plots['p_' + k].data.map(x => x.value), n = P('n').length;
   if (n !== b.t.length) { console.log('bar count differs', n, b.t.length); bad++; continue; }
-  const r = run(b, { sig: aggregate(m1, '7'), htf: aggregate(m1, DEFAULTS.htf), daily }, set), e = r.total, last = k => P(k).at(-1);
+  const r = run(b, { sig: aggregate(m1, set.sigTf || '7'), htf: aggregate(m1, DEFAULTS.htf), daily }, set), e = r.total, last = k => P(k).at(-1);
   const diffs = []; for (const k of ['n', 'wins', 'losses', 't1', 'winSum', 'realUp', 'realDn', 'reach', 'slLost']) if (Math.abs(last(k) - e[k]) > 1e-6 * Math.max(1, Math.abs(e[k]))) diffs.push(`${k} pine ${(+last(k)).toFixed(4)} js ${e[k].toFixed(4)}`);
   const firstDiff = (k, a, tol = 1e-6) => { const q = P(k); for (let i = 110; i < n; i++) if (Math.abs(q[i] - (a[i] || 0)) > tol) return `${k} first differs at bar ${i}: pine ${q[i]} js ${a[i]}`; };
   for (const [k, a] of [['fSig', r.fSigs], ['cSig', r.cSigs], ['eF', r.series.eF], ['atr', r.series.cAtr], ['adx', r.series.adx], ['gMid', r.series.gMid], ['sAtr', r.series.sAtr]]) { const x = firstDiff(k, a); if (x) diffs.push(x); }
