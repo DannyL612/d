@@ -49,7 +49,7 @@ export function holidays(y) {
   const fixed = (m, d, n) => { const w = new Date(Date.UTC(y, m - 1, d)).getUTCDay(); return w === 6 ? null : w === 0 ? [k(m, d + 1), n] : [k(m, d), n]; };
   const gf = new Date(easter(y) - 2 * 864e5);
   const full = [fixed(1, 1, "New Year's Day"), fixed(12, 25, 'Christmas'), [k(gf.getUTCMonth() + 1, gf.getUTCDate()), 'Good Friday']];
-  const early = [[k(1, nth(y, 0, 1, 3)), 'Martin Luther King Jr. Day'], [k(2, nth(y, 1, 1, 3)), "Presidents' Day"], [k(5, lastMon(y, 4)), 'Memorial Day'], fixed(6, 19, 'Juneteenth'), fixed(7, 4, 'Independence Day'), [k(9, nth(y, 8, 1, 1)), 'Labor Day'], [k(11, nth(y, 10, 4, 4)), 'Thanksgiving']];
+  const early = [[k(1, nth(y, 0, 1, 3)), 'Martin Luther King Jr. Day'], [k(2, nth(y, 1, 1, 3)), "Presidents' Day"], [k(5, lastMon(y, 4)), 'Memorial Day'], fixed(6, 19, 'Juneteenth'), fixed(7, 4, 'Independence Day'), [k(9, nth(y, 8, 1, 1)), 'Labor Day'], [k(11, nth(y, 10, 4, 4)), 'Thanksgiving'], [k(11, nth(y, 10, 4, 4) + 1), 'Day after Thanksgiving'], [k(12, 24), 'Christmas Eve']];
   for (const x of full) if (x) o[x[0]] = { name: x[1], full: true };
   for (const x of early) if (x) o[x[0]] = { name: x[1], full: false };
   hol.set(y, o);
