@@ -1,0 +1,16 @@
+{
+  "symbol": "NQ=F",
+  "delayMinutes": 10,
+  "timeframes": ["1", "3", "5", "15"],
+  "strategy": {},
+  "watch": { "NQ": "NQ=F", "MNQ": "MNQ=F", "ES": "ES=F", "MES": "MES=F", "YM": "YM=F", "RTY": "RTY=F", "SPY": "SPY", "QQQ": "QQQ", "VIX": "^VIX", "DXY": "DX-Y.NYB", "US10Y": "^TNX", "AAPL": "AAPL", "NVDA": "NVDA", "MSFT": "MSFT", "AMZN": "AMZN", "META": "META", "TSLA": "TSLA", "GOOGL": "GOOGL" },
+  "news": {
+    "Federal Reserve": "https://www.federalreserve.gov/feeds/press_all.xml",
+    "Fed speeches": "https://www.federalreserve.gov/feeds/speeches.xml",
+    "CNBC Markets": "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=15839135",
+    "CNBC Economy": "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=20910258",
+    "CNBC Technology": "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=19854910",
+    "MarketWatch": "https://feeds.content.dowjones.io/public/rss/mw_realtimeheadlines"
+  },
+  "alerts": { "timeframes": ["5", "15"], "fadeLong": true, "fadeShort": true, "contLong": true, "contShort": true, "tp1": true, "stopHit": true, "exit": true, "news": true, "newsMinutes": 30, "gaussian": false, "volatility": true, "feed": true, "price": [], "quietHours": [0, 0] }
+}
