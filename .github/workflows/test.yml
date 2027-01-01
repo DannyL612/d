@@ -13,3 +13,12 @@ jobs:
       - run: npm test
       - name: Website engine against the real Pine script
         run: node tests/parity.mjs 6 3,5,15
+  publish:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: Put the tested version live
+        run: git push -f origin HEAD:gh-pages

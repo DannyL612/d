@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['worker/**', 'config.json', 'js/engine.js', '.github/workflows/monitor.yml']
+    paths: ['worker/**', 'config.json', 'js/engine.js', '.github/workflows/**']
 concurrency: { group: monitor, cancel-in-progress: false }
 permissions: { contents: write }
 jobs:
