@@ -183,6 +183,15 @@ color gUp      = input.color(#0AFF68, "Up", group = G19, inline = "g")
 color gDn      = input.color(#FF0A5A, "Down", group = G19, inline = "g")
 color gNe      = input.color(#CCCCCC, "Neutral", group = G19, inline = "g")
 
+string G20 = "Real Profit Calculator"
+bool   pfOn    = input.bool(true, "Show Profit Table", group = G20, tooltip = "Money at the price each trade really closed at, after costs. It is worked out separately and never changes signals, win rate or the other tables.")
+string pfMode  = input.string("Fade", "Mode", options = ["Fade", "Continuation", "Both"], group = G20)
+string pfTf    = input.timeframe("", "Timeframe", group = G20, tooltip = "Chart = follow the chart. Pick another one to see its profit without leaving this chart.")
+int    pfQty   = input.int(1, "Contracts", 1, group = G20)
+float  pfComm  = input.float(2.25, "Commission per contract, per side ($)", 0, step = 0.25, group = G20)
+float  pfSlip  = input.float(1, "Slippage per side (ticks)", 0, step = 1, group = G20)
+string pfPos   = input.string("Middle Left", "Position", options = ["Middle Left", "Top Left", "Top Right", "Bottom Left", "Bottom Right"], group = G20)
+
 // ───────── Gaussian channel: an N-pole Gaussian filter is N identical one-pole filters in series
 gauss(float src, int poles) =>
     float beta  = (1 - math.cos(2 * math.pi / gPer)) / (math.pow(2, 1.0 / poles) - 1)
@@ -508,6 +517,157 @@ step(Pos p, int fs, int cs, bool eod, bool manual, bool live) =>
         p.gb.set_top(math.max(p.entry, far))
         p.gb.set_bottom(math.min(p.entry, far))
 
+// ───────── Real profit for any timeframe and mode: the same rules as step(), with no drawings, so it can run on another timeframe
+profit(bool fOn, bool cOn) =>
+    [ru, rd, sa, sx, sr, sv] = request.security(syminfo.tickerid, useTf ? sigTf : timeframe.period, sigData(), lookahead = barmerge.lookahead_on)
+    [hc, he] = request.security(syminfo.tickerid, htf, [close[1], ta.ema(close, htfLen)[1]], lookahead = barmerge.lookahead_on)
+    [dh, dl] = request.security(syminfo.tickerid, "D", [high[1], low[1]], lookahead = barmerge.lookahead_on)
+    var array<Lvl> mH = array.new<Lvl>()
+    var array<Lvl> mL = array.new<Lvl>()
+    var array<Lvl> xH = array.new<Lvl>()
+    var array<Lvl> xL = array.new<Lvl>()
+    if not na(ph)
+        addLvl(mH, ph, "HIGH")
+        xH.push(Lvl.new(ph, bar_index - swStr, ""))
+    if not na(pl)
+        addLvl(mL, pl, "LOW")
+        xL.push(Lvl.new(pl, bar_index - swStr, ""))
+    prune(mH)
+    prune(mL)
+    prune(xH)
+    prune(xL)
+    bool swS = not fSweep or (hi10 > dh and close - dh < nz(sa))
+    bool swL = not fSweep or (lo10 < dl and dl - close < nz(sa))
+    if fSweep
+        for l in mH
+            swS := swS or (hi10 > l.px and close - l.px < nz(sa))
+        for l in mL
+            swL := swL or (lo10 < l.px and l.px - close < nz(sa))
+    bool vOk = not volOn or (sv == 0 and volL) or (sv == 1 and volM) or (sv == 2 and volH)
+    bool fB  = fOn and vOk and (not fAdx or sx <= adxMax) and sa > 0
+    bool cB  = cOn and (vOk or na(sv)) and (not cAdx or cAdxV >= adxMin) and bar_index >= 110
+    int  fs  = fB and rd >= runN and swL and (not fRsi or sr <= 30) and (not oteOn or close <= rHi - oteTh * (rHi - rLo)) ? 1 : fB and ru >= runN and swS and (not fRsi or sr >= 70) and (not oteOn or close >= rLo + oteTh * (rHi - rLo)) ? -1 : 0
+    int  cs  = cB and cCont == 1 and (not cHtf or hc > he) and (not cGc or close > gMid) ? 1 : cB and cCont == -1 and (not cHtf or hc < he) and (not cGc or close < gMid) ? -1 : 0
+
+    int  dNow   = dayofmonth(time + (24 - eodHour) * 3600000, NY)
+    bool newDay = dNow != dNow[1]
+    bool dayEnd = dayofmonth(time_close + (24 - eodHour) * 3600000, NY) != dNow // flatten on the day's last candle
+    bool man    = armFlat and time >= flatTime and nz(time[1], time) < flatTime
+    var Pos p = Pos.new()
+    var array<int>   qT = array.new<int>()
+    var array<float> qP = array.new<float>()
+    var float dP = 0
+    var int   dN_ = 0
+    var float wP = 0
+    var float tP = 0
+    var int   tN = 0
+    var int   tW = 0
+    var int   t0 = time
+    var float cut = na // the trail can land past the candle's close: a real stop order then fills right there
+    float xp = na
+    bool  stopped = false
+    bool  done = false
+    if p.dir != 0
+        float adv = p.dir > 0 ? low : high
+        float fav = p.dir > 0 ? high : low
+        if newDay // only after an early holiday close
+            xp := open
+        else if (adv - p.floor) * p.dir <= 0
+            if peakR(p) >= r2
+                p.peak := p.dir > 0 ? math.max(p.peak, fav) : math.min(p.peak, fav)
+            float tick = syminfo.mintick // a stop fills at the first tradable price past it
+            xp := not na(cut) ? cut : p.dir > 0 ? math.min(open, math.floor(p.floor / tick + 1e-6) * tick) : math.max(open, math.ceil(p.floor / tick - 1e-6) * tick)
+            stopped := true
+            done := true
+        else
+            p.peak := p.dir > 0 ? math.max(p.peak, fav) : math.min(p.peak, fav)
+            float pk = peakR(p)
+            bool sep = closeBy == "Separate 2R Trail"
+            if not p.guideHit
+                if not na(p.guide) and (adv - p.guide) * p.dir <= 0
+                    p.guideHit := true
+                else if pk >= trailAt
+                    p.guide := p.peak - p.dir * trailGap * p.risk
+            if pk >= r2 and (sep ? trailAt > r2 : not runner)
+                xp := p.entry + p.dir * r2 * p.risk
+                done := true
+            else
+                float nf = na
+                if sep
+                    nf := p.guide
+                else if runner and capGive and pk >= r2
+                    nf := exitMd == "ATR Trail" ? p.peak - p.dir * (p.fade ? atrF : atrC) * sa : exitMd == "Staged Ratchet" ? p.entry + p.dir * (math.floor(pk / 2) * 2 - 2) * p.risk : pk >= capAt ? p.peak - p.dir * capGap * p.risk : na
+                if not na(nf)
+                    p.floor := p.dir > 0 ? math.max(p.floor, nf) : math.min(p.floor, nf)
+                cut := (close - p.floor) * p.dir <= 0 ? close : na
+                if man or dayEnd
+                    xp := close
+                    done := true
+    if not na(xp)
+        bool lost = stopped and peakR(p) < r2
+        if coolOn and lost
+            int until = time + (p.fade ? coolF : coolC) * 60000
+            if p.dir > 0
+                p.lossL += 1
+                if p.lossL >= coolN
+                    p.coolL := until
+                    p.lossL := 0
+            else
+                p.lossS += 1
+                if p.lossS >= coolN
+                    p.coolS := until
+                    p.lossS := 0
+        if pauseOn and p.fade and lost and peakR(p) < 1
+            p.blockDir := p.dir
+        float m = (xp - p.entry) * p.dir * syminfo.pointvalue - 2 * pfComm - 2 * pfSlip * syminfo.mintick * syminfo.pointvalue
+        dP += m
+        dN_ += 1
+        wP += m
+        tP += m
+        tN += 1
+        tW += m > 0 ? 1 : 0
+        qT.push(time)
+        qP.push(m)
+        p.dir := 0
+    if newDay
+        dP := 0
+        dN_ := 0
+    while qT.size() > 0 and time - nz(qT.first()) > 7 * 86400000
+        qT.shift()
+        wP -= qP.shift()
+    if p.blockDir == 1 and rd == 0 or p.blockDir == -1 and ru == 0
+        p.blockDir := 0
+    bool okF = fs != 0 and time >= (fs > 0 ? p.coolL : p.coolS) and fs != p.blockDir
+    bool okC = cs != 0 and time >= (cs > 0 ? p.coolL : p.coolS)
+    if p.dir == 0 and not done and not man and not dayEnd and (okF or okC)
+        int d = okF ? fs : cs
+        float base = slAtr ? nz(slMult * sa, slPts) : slPts
+        float risk = base
+        if (okF ? fWide : cWide) and slAtr
+            float cap = base * (okF ? fCap : cCap)
+            float best = na
+            for l in d > 0 ? xL : xH
+                float g = (close - l.px) * d
+                if g > base and g <= cap
+                    best := na(best) ? g : math.min(best, g)
+            float gd = (close - (d > 0 ? dl : dh)) * d
+            if gd > base and gd <= cap
+                best := na(best) ? gd : math.min(best, gd)
+            risk := na(best) ? base : nz(math.min(best + (okF ? fBuf : cBuf) * sa, cap), base)
+        p.dir   := d
+        p.fade  := okF
+        p.entry := close
+        p.risk  := risk
+        p.stop  := close - d * risk
+        p.floor := p.stop
+        p.peak  := close
+        p.guide := na
+        p.guideHit := false
+        cut := na
+    [dP, dN_, wP, qT.size(), tP, tN, tW, t0]
+
+[pfD, pfDn, pfW, pfWn, pfA, pfAn, pfAw, pfT0] = request.security(syminfo.tickerid, pfTf, profit(pfMode != "Continuation", pfMode != "Fade"))
+
 int  tradeDay = dayofmonth(time + (24 - eodHour) * 3600000, NY)
 bool eod      = tradeDay != tradeDay[1]
 bool manual   = armFlat and time >= flatTime and nz(time[1], time) < flatTime
@@ -587,6 +747,7 @@ pct(Stat s) => s.n > 0 ? str.tostring(100.0 * s.wins / s.n, "0.0") + "%" : "--"
 pfS(Stat s) => s.losses > 0 ? str.tostring(s.winSum / s.losses, "#.##") : "--"
 // Points to dollars for one contract of the chart symbol (NQ $20 a point, MNQ $2)
 usd(float pts) => (pts < 0 ? "-$" : "$") + str.tostring(math.abs(pts) * syminfo.pointvalue, "#,##0")
+money(float v) => (v < 0 ? "-$" : "+$") + str.tostring(math.abs(v) * pfQty, "#,##0")
 hits(int k, Stat s, bool liveHit) => str.tostring(k + (liveHit ? 1 : 0)) + "/" + str.tostring(s.n + (main.dir != 0 ? 1 : 0))
 state(Pos p) => p.dir > 0 ? "LONG" : p.dir < 0 ? "SHORT" : "WAITING"
 stCol(Pos p, color tx) => p.dir > 0 ? cLong : p.dir < 0 ? cShort : tx
@@ -594,6 +755,7 @@ stCol(Pos p, color tx) => p.dir > 0 ? cLong : p.dir < 0 ? cShort : tx
 var table td = table.new(posOf(dPos), 2, 10, border_width = 1, border_color = color.new(color.gray, 80))
 var table ta_ = table.new(posOf(aPos), 2, 16, border_width = 1, border_color = color.new(color.gray, 80))
 var table tr_ = table.new(posOf(rngPos), 2, 5, border_width = 1, border_color = color.new(color.gray, 80))
+var table pt = table.new(pfPos == "Middle Left" ? position.middle_left : posOf(pfPos), 2, 6, border_width = 1, border_color = color.new(color.gray, 80))
 var int firstTime = time
 
 if barstate.islast
@@ -658,3 +820,12 @@ if barstate.islast
         r := row(tr_, r, wl, pct(range_), rngTx, rngBg, rngTx)
         r := row(tr_, r, "Max Held RR", str.tostring(range_.maxR, "#.##") + "R", rngTx, rngBg, rngTx)
         r := row(tr_, r, "PF", pfS(range_), rngTx, rngBg, rngTx)
+    if pfOn
+        string per = pfTf == "" ? timeframe.period : pfTf
+        string lbl = str.contains(per, "D") or str.contains(per, "W") or str.contains(per, "S") or str.contains(per, "M") ? per : str.tonumber(per) >= 60 and str.tonumber(per) % 60 == 0 ? str.tostring(str.tonumber(per) / 60) + "h" : per + "m"
+        pt.cell(0, 0, "REAL PROFIT", text_color = #0AD15B, bgcolor = dBg, text_size = size.large)
+        pt.cell(1, 0, lbl + " " + pfMode, text_color = dTx, bgcolor = dBg)
+        int r = row(pt, 1, "Today", money(pfD) + " (" + str.tostring(pfDn) + " trades)", dTx, dBg, pfD < 0 ? #FF5252 : #0AD15B)
+        r := row(pt, r, "Last 7 days", money(pfW) + " (" + str.tostring(pfWn) + ")", dTx, dBg, pfW < 0 ? #FF5252 : #0AD15B)
+        r := row(pt, r, "Since " + str.format_time(pfT0, "MMM d", NY), money(pfA) + " (" + str.tostring(pfAn) + ")", dTx, dBg, pfA < 0 ? #FF5252 : #0AD15B)
+        r := row(pt, r, "Trades in profit", pfAn > 0 ? str.tostring(100.0 * pfAw / pfAn, "0.0") + "%" : "--", dTx, dBg, dTx)
