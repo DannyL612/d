@@ -1,8 +1,8 @@
 // Chance that several coins all land on the chosen side. Coins move together, so multiplying their chances is wrong;
 // this draws thousands of joint moves with the coins' real recent correlation and counts how often every leg wins.
 import { fat } from './model.js';
-/** coin (Coinbase and Kalshi ticker) -> name. These all have a 15-minute up/down market on Kalshi */
-export const COINS = { BTC: 'Bitcoin', ETH: 'Ethereum', SOL: 'Solana', XRP: 'XRP', DOGE: 'Dogecoin', BNB: 'BNB', ADA: 'Cardano', HYPE: 'Hyperliquid', BCH: 'Bitcoin Cash', ZEC: 'Zcash', NEAR: 'Near', TON: 'Toncoin' };
+/** coin (Coinbase and Kalshi ticker) -> name. Only coins whose 15-minute up/down market was running on Kalshi on Jan 1, 2027 (ADA, BCH and TON were not) */
+export const COINS = { BTC: 'Bitcoin', ETH: 'Ethereum', SOL: 'Solana', XRP: 'XRP', DOGE: 'Dogecoin', BNB: 'BNB', HYPE: 'Hyperliquid', ZEC: 'Zcash', NEAR: 'Near' };
 /** correlation of 5-minute moves. closes = one array of 1-minute closes per coin, all ending at the same minute */
 export function correlate(closes) {
   const n = Math.min(...closes.map(c => c.length)), R = closes.map(c => { const x = c.slice(-n), r = []; for (let i = n - 1; i >= 5; i -= 5) r.push(Math.log(x[i] / x[i - 5])); return r; }), s = R.map(r => Math.sqrt(r.reduce((a, b) => a + b * b, 0)) || 1);
