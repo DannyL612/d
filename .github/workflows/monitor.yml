@@ -3,10 +3,11 @@ name: Market monitor
 on:
   schedule:
     - cron: '3,13,23,33,43,53 * * * 0-5'
+    - cron: '23 * * * 6' # Bitcoin trades on Saturdays too
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['worker/**', 'config.json', 'js/engine.js', '.github/workflows/**']
+    paths: ['worker/**', 'config.json', 'js/engine.js', 'btc/model.js', '.github/workflows/**']
 concurrency: { group: monitor, cancel-in-progress: false }
 permissions: { contents: write }
 jobs:
@@ -26,6 +27,9 @@ jobs:
           TELEGRAM_CHAT: ${{ secrets.TELEGRAM_CHAT }}
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
           NTFY_EMAIL: ${{ secrets.NTFY_EMAIL }}
+      - name: Bitcoin markets
+        continue-on-error: true # must never hold back the NQ data
+        run: node worker/btc.mjs ../data
       - name: Save data as one commit, so the repository stays small
         run: |
           cd ../data && rm -rf .git && git init -q -b data
