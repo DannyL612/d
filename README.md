@@ -32,3 +32,7 @@ To try the site locally: `node tests/devdata.mjs`, then serve this folder. That 
 - This repository and the site are public.
 
 Third-party: [Lightweight Charts](https://github.com/tradingview/lightweight-charts) by TradingView (Apache 2.0), Archivo font (OFL). PineTS (AGPL) is used only by the tests and is not part of the website.
+
+## Bitcoin odds (`btc/`)
+
+Live chances for Kalshi's Bitcoin price markets, worked out in the browser from Coinbase, Kraken, Gemini and Deribit. Kalshi's odds are never used. `btc/model.js` is the maths, `worker/btc.mjs` saves the list of open markets and re-tests the model, `tests/btc.test.mjs` checks both. Timed markets (5 and 15 minute, hourly, daily, weekly) follow a fixed timetable, so they work even when the saved list is late.

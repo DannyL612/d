@@ -27,8 +27,20 @@ export function pTouch({ S, K, T, vm, iv, up }) {
   const s = spread(T, vm, iv, false), b = Math.log(K / S), d = up ? -1 : 1;
   return Math.min(1, norm((d * b - s * s / 2 * (up ? 1 : -1)) / s) + Math.exp(-b) * norm((d * b + s * s / 2 * (up ? 1 : -1)) / s));
 }
-/** chance of reaching hi before lo, no deadline */
-export const pFirst = (S, lo, hi) => Math.min(1, Math.max(0, (S - lo) / (hi - lo)));
+/** chance price reaches `hit` before `other`, and before the deadline (two barriers, exact series) */
+export function pFirst({ S, hit, other, T, vm, iv }) {
+  const lo = Math.min(hit, other), hi = Math.max(hit, other), low = hit < other; if (low ? S <= lo : S >= hi) return 1; if (S <= lo || S >= hi || T <= 0) return 0;
+  const tau = spread(T, vm, iv, false) ** 2, L = Math.log(hi / lo), x = low ? Math.log(S / lo) : Math.log(hi / S), nu = low ? -.5 : .5; let q = 0;
+  for (let k = 1; k < 400; k++) { const a = k * k * Math.PI ** 2 / (2 * L * L), e = Math.exp(-a * tau); if (e < 1e-12) break; q += k * Math.sin(k * Math.PI * x / L) * e / (nu * nu / 2 + a); }
+  return Math.min(1, Math.max(0, (low ? hi - S : S - lo) / (hi - lo) - Math.exp(-nu * x - nu * nu * tau / 2) * Math.PI / (L * L) * q));
+}
+/** one entry point for every kind of market */
+export function chance(k, e) {
+  if (k.type === 'point') { const p = pAbove({ ...e, K: k.K }); return k.up === false ? 1 - p : p; }
+  if (k.type === 'range') return Math.max(0, (k.lo == null ? 1 : pAbove({ ...e, K: k.lo })) - (k.hi == null ? 0 : pAbove({ ...e, K: k.hi })));
+  if (k.type === 'touch') return pTouch({ ...e, K: k.K, up: k.up });
+  return pFirst({ ...e, hit: k.hit, other: k.other });
+}
 
 const next = (t, s) => (Math.floor(t / s) + 1) * s;
 /** the next 5 PM New York time, optionally on a Friday */

@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Bitcoin odds</title>
+<meta name="description" content="Live, independent chances for every Bitcoin price market, with the reasoning.">
+<meta name="theme-color" content="#0E1013">
+<meta name="robots" content="noindex">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://raw.githubusercontent.com https://api.exchange.coinbase.com wss://ws-feed.exchange.coinbase.com wss://ws.kraken.com https://api.kraken.com https://api.gemini.com https://www.deribit.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preload" href="../vendor/archivo.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<noscript>This page needs JavaScript.</noscript>
+<header id="top"><h1>Bitcoin odds</h1><div id="px" aria-live="off">Connecting…</div><div id="feeds"></div></header>
+<div id="alert" role="status"></div>
+<div id="desk">
+  <nav id="list" aria-label="Markets"></nav>
+  <main id="main"><div id="head"></div><form id="tform" hidden><label for="tgt">Exact target from Kalshi</label><input id="tgt" inputmode="decimal" autocomplete="off" placeholder="47,257.32"><button>Use it</button><button type="button" id="tclr" hidden>Clear</button></form><div id="ans"></div><div id="charts"></div><div id="ladder"></div></main>
+  <aside id="why" aria-label="Reasons"></aside>
+</div>
+<section id="record"></section>
+<footer>
+<p>These are estimates from live prices, not advice or a promise. An 80% chance still loses 1 time in 5. Kalshi's fees and spread come on top, so even accurate odds can lose money. Not connected to Kalshi.</p>
+</footer>
+<script type="module" src="app.js"></script>
+</body>
+</html>
